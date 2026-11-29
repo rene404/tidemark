@@ -6,8 +6,9 @@ releases are tagged on `main` (gitflow).
 ## [0.2.0] — unreleased
 
 First release intended to replace TeamViewer (phase 0 + A). **Pending:**
-acceptance on real hardware ([docs/ABNAHME-PHASE0.md](https://github.com/rene404/tidemark/blob/feature/phase0-nativtest/docs/ABNAHME-PHASE0.md),
-[managed mode](docs/VERWALTETER-MODUS.md), [phase A](docs/VIEWER-NAHT.md)).
+acceptance on real hardware: phase 0 ([#7](https://github.com/rene404/tidemark/issues/7)),
+managed mode ([#8](https://github.com/rene404/tidemark/issues/8), [docs](docs/VERWALTETER-MODUS.md)),
+phase A ([#9](https://github.com/rene404/tidemark/issues/9), [docs](docs/VIEWER-NAHT.md)).
 
 ### Added
 - **Managed mode**: root-owned `managed.json` with ownership/permission checks
