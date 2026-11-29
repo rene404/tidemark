@@ -1,6 +1,6 @@
 # Konzept: Viewer-Naht
 
-Status: **Schicht 1 für Phase A umgesetzt** (`macscope/viewer.py`) · Schicht 2 spezifiziert, Code ab B1
+Status: **Schicht 1 für Phase A umgesetzt** (`macscope/viewer.py`) · **Schicht 2 mit Demo-Quelle umgesetzt** (`macscope/websocket.py`, `macscope/stream.py`, #17); es fehlt die echte Quelle (Swift, #18)
 
 **Entschieden (2026-11-27):** Der Betrachter in Phase B läuft **im Browser-Dashboard**, nicht als eigene Swift-App.
 
@@ -91,8 +91,9 @@ nach `kind` und den Fähigkeiten.
 
 ### Protokoll in der Zeitleiste
 
-Ereignistypen: `viewer.requested` und `viewer.refused` (Phase A), `viewer.opened`
-und `viewer.closed` (ab B1), jeweils mit Modus (`view`/`control`) und Backend.
+Ereignistypen: `viewer.requested` und `viewer.refused` (Anfrage im Dashboard, mit
+Modus `view`/`control`), `viewer.opened` und `viewer.closed` (tatsächliche
+Verbindung, mit Gegenstelle und Dauer), jeweils mit Backend.
 Sie werden **auch während einer Pause** protokolliert. Damit ist
 im Verlauf nachvollziehbar, **wann jemand zugesehen oder gesteuert hat**.
 
@@ -107,9 +108,19 @@ im Verlauf nachvollziehbar, **wann jemand zugesehen oder gesteuert hat**.
   `managed.json` (`"viewer_host"`, Installer: `--viewer-host`) bzw. kommt im
   unverwalteten Modus aus `--viewer-host`. Erlaubt sind nur Hostname oder IP.
   Das Dashboard öffnet ihn, und macOS startet die Bildschirmfreigabe-App.
-- Grenze: In A sieht tidemark nur die **Anfrage** (`viewer.requested`), nicht
-  ob Apple tatsächlich verbunden hat. Optional später: aufgebaute Verbindungen
-  auf Port 5900 erkennen → `viewer.opened`/`closed`.
+- **Tatsächliche Verbindungen** (#21): Der Agent liest alle 5 s
+  `netstat -an -p tcp` (läuft ohne Adminrechte, ca. 6 ms) und sucht aufgebaute
+  Verbindungen **zum** lokalen Port 5900. Eine Gegenstelle gilt erst als verbunden,
+  wenn sie bei zwei Abfragen hintereinander auftaucht. Das filtert die eigene
+  Port-Prüfung und kurze Versuche heraus. Mehrere Verbindungen derselben
+  Gegenstelle zählen als eine Sitzung. Die Zeitleiste zeigt „Live-Bild verbunden
+  (100.x.y.z)“ und „Live-Bild getrennt (…, Dauer)“, das Dashboard „Gerade
+  verbunden: …“.
+- Grenzen der Erkennung: Sie läuft nur, solange der Agent läuft, also nicht vor
+  der Anmeldung. Nach einem Agent-Neustart erscheint eine laufende Sitzung erneut
+  als „verbunden“. Ansehen und Steuern sind nicht unterscheidbar. Den
+  **Hochleistungsmodus** von macOS 14+ (nur Apple Silicon auf beiden Seiten) über
+  UDP sieht die Erkennung vermutlich nicht; das prüft die Abnahme.
 
 ### Dashboard (Phase A)
 
@@ -147,6 +158,35 @@ Kindprozess des Agenten und hat kein eigenes Netzwerk.
 Koordinaten sind **normiert (0–1)**. Damit sind Retina-Faktor und Fenstergröße
 des Laptops egal. Tasten werden als physische Codes übertragen, nicht als Text.
 Das vermeidet Probleme mit dem Tastaturlayout (deutsches Layout auf beiden Seiten).
+
+**Umsetzung v0 (#17, ohne Mac getestet):**
+
+- `FRAME` = Typ | Codec (1 Byte: 1 = JPEG, 2 = PNG) | Flags (1 Byte, Bit 0 = Schlüsselbild) |
+  Zeitstempel in ms (8 Byte, big endian) | Bilddaten. Alle anderen Nachrichten: Typ + JSON.
+  Typ-Bytes: `HELLO 0x01`, `FRAME 0x02`, `CURSOR 0x03`, `DISPLAY 0x04`, `BYE 0x05`,
+  `START 0x10`, `POINTER 0x11`, `WHEEL 0x12`, `KEY 0x13`, `KEYFRAME 0x14`, `STOP 0x15`.
+- **WebSocket** selbst gebaut (`macscope/websocket.py`, RFC 6455, nur Standardbibliothek):
+  nur binär, keine Fragmente, keine Erweiterungen; Client-Frames müssen maskiert sein.
+- **Anmeldung am Strom:** Browser-WebSockets können keinen `Authorization`-Header setzen.
+  Deshalb liefert `POST /api/viewer/session` (mit Schlüssel) eine **Sitzungs-ID**, die
+  genau **einmal** und nur **30 s** lang für `GET /api/viewer/stream?session=…` gilt.
+  Host- und Origin-Prüfung wie überall; ohne `Origin` wird der Strom abgelehnt.
+  Es gibt höchstens eine Sitzung; eine neue beendet die alte.
+- **Weiterleitung** (`stream.relay`): Nachrichten vom Betrachter höchstens 4 KB und
+  120/s (Spitze 240), JSON und Wertebereiche geprüft; `POINTER`/`WHEEL`/`KEY` im Modus
+  Ansehen → Verbindung zu (1008) und Grund in der Zeitleiste. Nachrichten der Quelle
+  höchstens 8 MB; Nachrichten mit Betrachter-Typen von der Quelle werden verworfen.
+- `DELETE /api/viewer/session` beendet die Sitzung (spätestens nach 1 s, `204`).
+- Zeitleiste: `viewer.opened` beim Verbinden, `viewer.closed` mit Grund und Dauer.
+- **Demo-Quelle** (`--demo`): PNG statt JPEG (die Standardbibliothek kann kein JPEG),
+  wandernder Balken, Zeiger folgt `POINTER` (zeigt, dass der Steuer-Weg funktioniert).
+- **Dashboard:** Bereich über der Zeitleiste mit `<canvas>`, Bilder per
+  `createImageBitmap`. Bei Steuern: Zeiger (gebündelt je Animationsbild), Scrollen und
+  Tasten (`KeyboardEvent.code`) nur, solange das Bild den Fokus hat.
+- **CSP:** `connect-src 'self' ws://127.0.0.1:* ws://localhost:*`. Bilder brauchen keine
+  `img-src`-Freigabe, weil sie über `createImageBitmap` aufs Canvas kommen.
+- Offen für #18: Swift-Quelle als eigener LaunchAgent (siehe CaptureProbe) statt
+  Kindprozess; dann spricht `source()` über einen lokalen Socket mit ihr.
 
 **Ausbaustufen:**
 
@@ -196,13 +236,14 @@ Das vermeidet Probleme mit dem Tastaturlayout (deutsches Layout auf beiden Seite
 | [ ] | Als Admin: Systemeinstellungen → Allgemein → Freigaben → Bildschirmfreigabe an | Nach ≤ 30 s „Bereit“ |
 | [ ] | Prüfen, ob der Port-Test (Verbindung auf 5900) am Ziel-Mac sichtbare Spuren hinterlässt (Meldung, Protokoll) | Keine Meldung für den Benutzer |
 | [ ] | Laptop: „Bildschirmfreigabe öffnen“ | Bildschirmfreigabe-App startet mit `vnc://<Tailscale-Name>`, Anmeldung klappt; Zeitleiste: „Live-Bild angefragt“ |
+| [ ] | Verbindung steht ≥ 10 s, dann Apples App schließen | Zeitleiste: „Live-Bild verbunden (Tailscale-IP des Laptops)“, Dashboard „Gerade verbunden: …“; nach dem Schließen „Live-Bild getrennt“ mit Dauer |
 | [ ] | In Apples App „Beobachten“ und „Steuern“ umschalten | Beides funktioniert; am Ziel-Mac zeigt die Menüleiste, dass der Bildschirm geteilt wird |
 | [ ] | Laptop außerhalb des Heimnetzes (Hotspot) | Wie oben |
 | [ ] | Ziel-Mac neu starten, **nicht** anmelden, vom Laptop `vnc://<Tailscale-Name>` direkt öffnen | Anmeldefenster sichtbar und bedienbar (Dashboard ist vor der Anmeldung nicht erreichbar) |
 | [ ] | Als Standardbenutzer am Ziel-Mac: Bildschirmfreigabe abschalten versuchen | Verlangt Admin-Passwort |
 
-**B1 (später):** WebSocket-Weiterleitung + Browser-Betrachter + Demo-Quelle →
-Swift-Quelle (nur ansehen) → `EmbeddedBackend`.
+**B1:** ✅ WebSocket-Weiterleitung + Browser-Betrachter + Demo-Quelle (#17) →
+⬜ Swift-Quelle (nur ansehen, #18) → ⬜ `EmbeddedBackend` für den echten Betrieb.
 
 ## Offene Entscheidungen
 

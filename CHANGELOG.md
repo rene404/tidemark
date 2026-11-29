@@ -21,6 +21,20 @@ acceptance on real hardware ([docs/ABNAHME-PHASE0.md](https://github.com/rene404
   Apple Screen Sharing backend (`vnc://<tailscale-name>`), "Live-Bild" panel in
   the dashboard, `viewer.requested` / `viewer.refused` events (logged even while
   paused), `viewer_host` setting / `--viewer-host`.
+- **Recorder service** (managed mode): root LaunchDaemon `local.macscope.recorder`
+  owns database and access key (`/Library/Application Support/MacScope-Data`, 0700);
+  the agent talks to it over a Unix socket with peer-credential checks and a fixed
+  operation list without delete; events are buffered during short outages.
+- **Heartbeat for the watchdog**: agent writes a heartbeat every 10 s; the watchdog
+  restarts it after two consecutive stale checks (> 120 s), so waking from sleep
+  does not trigger a restart.
+- Log rotation for agent (1 MB, 3 generations) and watchdog (newsyslog).
+- Detection of actual Screen Sharing connections (port 5900) as `viewer.opened` /
+  `viewer.closed` with peer and duration; dashboard shows "Gerade verbunden".
+- **Embedded viewer, layer 2**: minimal WebSocket, stream protocol v0
+  (frames, cursor, pointer/wheel/key input), checked relay with mode lock, size
+  and rate limits; one-time session IDs; demo source uses the embedded viewer
+  (Apple Screen Sharing stays external).
 - `tools/capture-probe`: Swift test tool for phase-B risks (screen-recording
   permission prompts, responsible process, signing).
 - CI on GitHub Actions: tests on macOS (Python 3.11 / 3.13), package install with
@@ -31,6 +45,8 @@ acceptance on real hardware ([docs/ABNAHME-PHASE0.md](https://github.com/rene404
 - Remote access via **Tailscale** instead of home network only.
 - README rewritten in English; installation via `git clone`.
 - Dashboard shows the agent version from `/api/status` instead of a fixed string.
+- PyObjC versions pinned via `constraints.txt` (core and Cocoa 12.2.2); installer
+  and CI install with constraints, CI runs `pip check`.
 
 ### Fixed
 - Event filter "App gestartet" was missing due to a broken `<option>` tag.
