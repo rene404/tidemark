@@ -67,10 +67,12 @@ fi
 echo "Installiert: $MACSCOPE_INSTALL"
 if [ "$MACSCOPE_AUTOSTART" = "yes" ]; then
   "$MACSCOPE_INSTALL/.venv/bin/python" "$MACSCOPE_INSTALL/scripts/autostart.py" install --port "$MACSCOPE_PORT"
-elif [ "$MACSCOPE_PORT" = "8765" ]; then
-  echo "Starten mit: $MACSCOPE_INSTALL/start.command"
 else
-  echo "Starten mit: $MACSCOPE_INSTALL/start.command --port $MACSCOPE_PORT"
+  if [ "$MACSCOPE_PORT" = "8765" ]; then
+    echo "Starten mit: $MACSCOPE_INSTALL/start.command"
+  else
+    echo "Starten mit: $MACSCOPE_INSTALL/start.command --port $MACSCOPE_PORT"
+  fi
+  echo "Dashboard: http://127.0.0.1:$MACSCOPE_PORT/"
 fi
-echo "Dashboard: http://127.0.0.1:$MACSCOPE_PORT/"
 echo "Schlüssel anzeigen: \"$MACSCOPE_INSTALL/.venv/bin/macscope\" token"
