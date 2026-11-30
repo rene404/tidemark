@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import fcntl
 import json
 import logging
@@ -36,6 +37,20 @@ def configure_logging(directory: Path):
         console = logging.StreamHandler()
         console.setFormatter(formatter)
         root.addHandler(console)
+
+
+def startup_error_message(error: OSError, port: int) -> str:
+    if error.errno == errno.EADDRINUSE:
+        return (f"MacScope konnte nicht starten: Port {port} ist schon belegt "
+                "(läuft MacScope bereits?). Anderen Port mit --port wählen.")
+    return f"MacScope konnte nicht starten: {error}"
+
+
+def report_startup_error(message: str):
+    """Ins Protokoll und immer sichtbar auf stderr; ohne Terminal hängt kein Konsolen-Handler am Logging."""
+    logging.error("%s", message)
+    if not sys.stderr.isatty():
+        print(message, file=sys.stderr, flush=True)
 
 
 def main():
@@ -152,7 +167,7 @@ def main():
         print("Zugriffsschlüssel in einem zweiten Terminal: macscope token --data-dir " + shlex.quote(str(directory)), flush=True)
         run(service, args.port, managed=bool(managed))
     except OSError as error:
-        logging.error("MacScope konnte nicht starten: %s", error)
+        report_startup_error(startup_error_message(error, args.port))
         raise SystemExit(1) from error
     finally:
         if server:
