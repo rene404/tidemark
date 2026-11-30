@@ -124,6 +124,18 @@ bash ~/Applications/MacScope/start.command
 Autostart at login: `bash install.command --autostart`, or later
 `~/Applications/MacScope/.venv/bin/python ~/Applications/MacScope/scripts/autostart.py install`.
 
+If port 8765 is already used by another local service, pick a fixed port with
+`--port` (1024–65535). It applies to all three entry points:
+
+```bash
+bash install.command --autostart --port 8766
+bash ~/Applications/MacScope/start.command --port 8766
+~/Applications/MacScope/.venv/bin/python ~/Applications/MacScope/scripts/autostart.py install --port 8766
+```
+
+Run `autostart.py install` again to change the port of an existing autostart.
+Use the same port in the SSH tunnel (`-L 127.0.0.1:8766:127.0.0.1:8766`).
+
 ## Connecting from the viewer Mac
 
 1. Install Tailscale on both Macs and sign in to the same tailnet

@@ -6,4 +6,4 @@ if [ ! -x "$MACSCOPE_ROOT/.venv/bin/python" ]; then
   exit 1
 fi
 cd "$MACSCOPE_ROOT"
-exec "$MACSCOPE_ROOT/.venv/bin/python" -m macscope run
+exec "$MACSCOPE_ROOT/.venv/bin/python" -m macscope run "$@"
