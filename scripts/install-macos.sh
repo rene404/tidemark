@@ -11,10 +11,22 @@ fi
 MACSCOPE_SOURCE="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 MACSCOPE_INSTALL="$HOME/Applications/MacScope"
 MACSCOPE_AUTOSTART="no"
-if [ "${1:-}" = "--autostart" ] && [ "$#" = "1" ]; then
-  MACSCOPE_AUTOSTART="yes"
-elif [ "$#" != "0" ]; then
-  echo "Aufruf: ./install.command [--autostart]"
+MACSCOPE_PORT="8765"
+MACSCOPE_USAGE="Aufruf: ./install.command [--autostart] [--port PORT]"
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --autostart) MACSCOPE_AUTOSTART="yes"; shift ;;
+    --port)
+      if [ "$#" -lt 2 ]; then echo "$MACSCOPE_USAGE"; exit 1; fi
+      MACSCOPE_PORT="$2"; shift 2 ;;
+    *) echo "$MACSCOPE_USAGE"; exit 1 ;;
+  esac
+done
+case "$MACSCOPE_PORT" in
+  ''|*[!0-9]*) echo "Port muss eine Zahl zwischen 1024 und 65535 sein."; exit 1 ;;
+esac
+if [ "$MACSCOPE_PORT" -lt 1024 ] || [ "$MACSCOPE_PORT" -gt 65535 ]; then
+  echo "Port muss eine Zahl zwischen 1024 und 65535 sein."
   exit 1
 fi
 MACSCOPE_PYTHON="${MACSCOPE_PYTHON:-}"
@@ -54,9 +66,13 @@ fi
 "$MACSCOPE_INSTALL/.venv/bin/python" -m macscope diagnose
 echo "Installiert: $MACSCOPE_INSTALL"
 if [ "$MACSCOPE_AUTOSTART" = "yes" ]; then
-  "$MACSCOPE_INSTALL/.venv/bin/python" "$MACSCOPE_INSTALL/scripts/autostart.py" install
+  "$MACSCOPE_INSTALL/.venv/bin/python" "$MACSCOPE_INSTALL/scripts/autostart.py" install --port "$MACSCOPE_PORT"
 else
-  echo "Starten mit: $MACSCOPE_INSTALL/start.command"
+  if [ "$MACSCOPE_PORT" = "8765" ]; then
+    echo "Starten mit: $MACSCOPE_INSTALL/start.command"
+  else
+    echo "Starten mit: $MACSCOPE_INSTALL/start.command --port $MACSCOPE_PORT"
+  fi
+  echo "Dashboard: http://127.0.0.1:$MACSCOPE_PORT/"
 fi
-echo "Dashboard: http://127.0.0.1:8765/"
 echo "Schlüssel anzeigen: \"$MACSCOPE_INSTALL/.venv/bin/macscope\" token"
