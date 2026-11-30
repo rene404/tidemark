@@ -13,7 +13,7 @@ dafür, dass er dort läuft und bleibt.
 | Baustein | Ort (gehört root) | Aufgabe |
 |---|---|---|
 | Programm + Python-Umgebung | `/Library/Application Support/MacScope/app`, `…/venv` | Benutzer kann nichts ändern oder löschen |
-| Konfiguration | `/Library/Application Support/MacScope/managed.json` | Zielbenutzer, freigegebene Apps, Aufbewahrung, Port |
+| Konfiguration | `/Library/Application Support/MacScope/managed.json` | Zielbenutzer, freigegebene Apps, Aufbewahrung, Port, Leerlauf-Schwelle |
 | Systemweiter LaunchAgent | `/Library/LaunchAgents/local.macscope.managed-agent.plist` | Startet den Agenten bei jeder GUI-Anmeldung; bei unerwartetem Ende Neustart nach 10 s |
 | root-Wächter (LaunchDaemon) | `/Library/LaunchDaemons/local.macscope.watchdog.plist` | Alle 30 s: Agent in der Sitzung des Zielbenutzers geladen, laufend und lebendig? Sonst nachladen/starten/neu starten |
 | Aufzeichnungsdienst (LaunchDaemon, root) | `/Library/LaunchDaemons/local.macscope.recorder.plist` | Besitzt Verlauf und Zugriffsschlüssel; der Agent schreibt und liest nur über ihn (#22) |
@@ -60,6 +60,7 @@ sudo bash install-managed.command install --user BENUTZER
 
 Optionen: `--allow-app BUNDLE-ID` (mehrfach; Standard: nur Firefox),
 `--retention-days N`, `--viewer-host NAME` (Tailscale-Name für das Live-Bild),
+`--idle-minutes N` (Minuten ohne Eingabe bis „Keine Eingabe“, 1–240, Standard 5),
 `--erlaube-admin` (nur für Tests mit Admin-Konto).
 
 Der Installer verweigert Administrator-Konten als Ziel, entfernt einen alten

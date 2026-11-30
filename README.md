@@ -39,8 +39,8 @@ flowchart LR
 ```
 
 - An **agent** runs in the logged-in user session on the target Mac. It records
-  app launches, quits, activations, sleep and wake into a local SQLite
-  database and serves a dashboard on `127.0.0.1` only.
+  app launches, quits, activations, sleep and wake, and periods without user
+  input (idle, default 5 minutes) into a local SQLite database and serves a dashboard on `127.0.0.1` only.
 - The **viewer** opens that dashboard through an SSH tunnel over Tailscale.
   Access additionally requires a secret access token.
 - **Live screen (phase A):** the dashboard opens Apple's built-in Screen
@@ -93,7 +93,8 @@ sudo bash install-managed.command install --user USER --viewer-host TARGET-MAC
 ```
 
 Options: `--allow-app BUNDLE-ID` (repeatable; default: Firefox only),
-`--retention-days N`, `--erlaube-admin` (allow an admin target, for tests only).
+`--retention-days N`, `--idle-minutes N` (1–240, default 5),
+`--erlaube-admin` (allow an admin target, for tests only).
 The installer refuses admin accounts as targets, puts the program under
 `/Library/Application Support/MacScope` (owned by root), installs a system-wide
 LaunchAgent and the watchdog LaunchDaemon, and starts the agent if the user is
@@ -175,8 +176,13 @@ save or "close tabs?" dialog keeps the app open, it is reported as
 
 ```bash
 ~/Applications/MacScope/.venv/bin/macscope run \
-  --retention-days 14 --allow-app com.apple.TextEdit --viewer-host TARGET-MAC
+  --retention-days 14 --allow-app com.apple.TextEdit --viewer-host TARGET-MAC \
+  --idle-minutes 10
 ```
+
+`--idle-minutes` sets how long without mouse, keyboard or trackpad input counts
+as idle (`user.idle` / `user.active` in the timeline, "Keine Eingabe seit …" in
+the dashboard). Only the time since the last input is read, never the input itself.
 
 `--port` changes the local port (the tunnel target must match); the bind
 address is always `127.0.0.1`. In managed mode these options are ignored and

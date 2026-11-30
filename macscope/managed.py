@@ -15,6 +15,7 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import idle
 from .viewer import valid_host
 
 SYSTEM_DIRECTORY = Path("/Library/Application Support/MacScope")
@@ -41,7 +42,7 @@ HEARTBEAT_STALE_AFTER = 120
 # Exit code for "verwalteter Agent wurde beendet": launchd startet ihn neu.
 EXIT_RESTART = 75
 
-_KEYS = {"target_user", "allow_apps", "retention_days", "port", "viewer_host"}
+_KEYS = {"target_user", "allow_apps", "retention_days", "port", "viewer_host", "idle_minutes"}
 
 
 class ManagedConfigError(Exception):
@@ -55,6 +56,7 @@ class ManagedConfig:
     retention_days: int = 30
     port: int = 8765
     viewer_host: str | None = None
+    idle_minutes: int = idle.DEFAULT_MINUTES
 
 
 def _check_secure(path: Path, owner: int):
@@ -102,7 +104,10 @@ def parse(data) -> ManagedConfig:
     host = data.get("viewer_host")
     if host is not None and not valid_host(host):
         raise ManagedConfigError("viewer_host muss ein Hostname oder eine IP sein (Tailscale-Name).")
-    return ManagedConfig(user, tuple(apps), retention, port, host)
+    minutes = data.get("idle_minutes", idle.DEFAULT_MINUTES)
+    if not idle.valid_minutes(minutes):
+        raise ManagedConfigError("idle_minutes muss 1–240 sein.")
+    return ManagedConfig(user, tuple(apps), retention, port, host, minutes)
 
 
 def load(path: Path = CONFIG_PATH, owner: int = 0):
