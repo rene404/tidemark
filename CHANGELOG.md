@@ -36,6 +36,8 @@ phase A ([#9](https://github.com/rene404/tidemark/issues/9), [docs](docs/VIEWER-
   (frames, cursor, pointer/wheel/key input), checked relay with mode lock, size
   and rate limits; one-time session IDs; demo source uses the embedded viewer
   (Apple Screen Sharing stays external).
+- `--port` for `install.command`, `start.command` and `autostart.py install`; the
+  autostart writes the port into the LaunchAgent (unmanaged mode).
 - `tools/capture-probe`: Swift test tool for phase-B risks (screen-recording
   permission prompts, responsible process, signing).
 - CI on GitHub Actions: tests on macOS (Python 3.11 / 3.13), package install with
@@ -51,6 +53,8 @@ phase A ([#9](https://github.com/rene404/tidemark/issues/9), [docs](docs/VIEWER-
 
 ### Fixed
 - Event filter "App gestartet" was missing due to a broken `<option>` tag.
+- A failed start without a terminal (e.g. port already in use) exited silently; the
+  error is now printed to stderr and a busy port is named.
 - Browser smoke test was never runnable (CSP blocked Playwright's `wait_for_function`);
   race when loading older events.
 
