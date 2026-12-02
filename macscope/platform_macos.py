@@ -9,6 +9,8 @@ import AppKit
 import Foundation
 import objc
 
+from .idle import seconds_since_input_source
+
 log = logging.getLogger(__name__)
 
 
@@ -25,6 +27,10 @@ def describe(app):
 class Adapter:
     def __init__(self):
         self.workspace = AppKit.NSWorkspace.sharedWorkspace()
+        self._input_source = seconds_since_input_source()
+
+    def idle_seconds(self):
+        return self._input_source() if self._input_source else None
 
     def apps(self):
         return sorted([describe(app) for app in self.workspace.runningApplications()
