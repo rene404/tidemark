@@ -12,8 +12,13 @@ import threading
 import time
 
 from . import __version__
+from .idle import DEFAULT_MINUTES, IdleWatcher
 from .store import Store
 from .viewer import MODES, NoBackend, duration_text
+
+
+_IDLE_SUSPEND = {"system.sleep", "session.inactive"}
+_IDLE_RESUME = {"system.wake", "session.active"}
 
 
 class ServiceError(Exception):
@@ -37,7 +42,7 @@ class ViewerSession:
 
 class Service:
     def __init__(self, store: Store, allowed_bundles=None, demo=False, managed=False, viewer=None,
-                 heartbeat_path=None, heartbeat_interval=10):
+                 heartbeat_path=None, heartbeat_interval=10, idle_minutes=DEFAULT_MINUTES):
         self.store = store
         self.allowed_bundles = frozenset({"org.mozilla.firefox"} if allowed_bundles is None else allowed_bundles)
         self.demo = demo
@@ -58,6 +63,11 @@ class Service:
         self._waiting = {}
         self._closed = False
         self._session = None
+        self._idle = IdleWatcher(idle_minutes * 60)
+        self._idle_minutes = idle_minutes
+        # Kein Leerlauf während Ruhezustand oder wenn ein anderes Konto die Sitzung hat
+        # (die Eingabezeit gilt systemweit und käme sonst vom anderen Konto).
+        self._idle_suspended = False
         store.recover_commands()
         store.prune()
         store.event("agent.started", details={"version": __version__, "demo": demo, "managed": managed})
@@ -78,6 +88,7 @@ class Service:
                 "agent_online": not self._closed and age is not None and age < 10,
                 "snapshot_age_seconds": round(age, 1) if age is not None else None,
                 "active_app": copy.deepcopy(self._active),
+                "idle_since": self._idle.idle_since, "idle_minutes": self._idle_minutes,
                 "retention_days": self.store.retention_days,
                 "scope": "Anwendungen der angemeldeten Benutzersitzung",
             }
@@ -90,6 +101,9 @@ class Service:
 
     def record(self, kind, app=None, details=None):
         with self._lock:
+            if kind in _IDLE_SUSPEND or kind in _IDLE_RESUME:
+                self._idle.reset(time.time())
+                self._idle_suspended = kind in _IDLE_SUSPEND
             if self._paused:
                 return
             self.store.event(kind, app, details)
@@ -99,6 +113,7 @@ class Service:
             raise ServiceError("Im verwalteten Modus kann die Aufzeichnung nicht pausiert werden.", 403)
         with self._lock:
             self._paused = not self._paused
+            self._idle.reset(time.time())
             self.store.event("recording.paused" if self._paused else "recording.resumed")
             return self._paused
 
@@ -233,10 +248,25 @@ class Service:
         for kind, details in events:
             self.store.event(kind, details={"backend": self.viewer.name, **details})
 
+    def watch_idle(self, seconds, now=None):
+        """Sekunden seit der letzten Eingabe auswerten; ``None`` = unbekannt."""
+        with self._lock:
+            if self._idle_suspended:
+                return
+            events = self._idle.poll(seconds, time.time() if now is None else now)
+        for kind, details in events:
+            self.record(kind, details=details)
+
     def tick(self, adapter):
         """Must be called on the AppKit main thread. adapter.quit rechecks live identity."""
         self.beat()
         self.watch_viewer()
+        idle_seconds = getattr(adapter, "idle_seconds", None)
+        if idle_seconds is not None:
+            try:
+                self.watch_idle(idle_seconds())
+            except Exception:
+                logging.getLogger(__name__).exception("Leerlauf nicht abfragbar")
         while True:
             try:
                 command_id, target, queued_at = self._queue.get_nowait()

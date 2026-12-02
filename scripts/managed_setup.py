@@ -93,7 +93,7 @@ def install(args):
     check_interpreter(account.pw_uid)
     config = managed.parse({"target_user": args.user, "allow_apps": args.allow_app or ["org.mozilla.firefox"],
                             "retention_days": args.retention_days, "port": 8765,
-                            "viewer_host": args.viewer_host})
+                            "viewer_host": args.viewer_host, "idle_minutes": args.idle_minutes})
 
     managed.SYSTEM_DIRECTORY.mkdir(parents=True, exist_ok=True)
     if APP.exists():
@@ -113,6 +113,7 @@ def install(args):
     write_root_file(managed.CONFIG_PATH, json.dumps({
         "target_user": config.target_user, "allow_apps": list(config.allow_apps),
         "retention_days": config.retention_days, "port": config.port,
+        "idle_minutes": config.idle_minutes,
         **({"viewer_host": config.viewer_host} if config.viewer_host else {})}, indent=2).encode())
     managed.load()  # Selbstprüfung: Besitz/Rechte so, wie der Agent sie verlangt
 
@@ -174,6 +175,8 @@ def main():
     setup.add_argument("--allow-app", action="append", help="Bundle-ID (Standard: Firefox)")
     setup.add_argument("--retention-days", type=int, default=30)
     setup.add_argument("--viewer-host", help="Tailscale-Name dieses Macs für das Live-Bild")
+    setup.add_argument("--idle-minutes", type=int, default=5,
+                       help="Minuten ohne Eingabe, ab denen Leerlauf protokolliert wird (1–240, Standard 5)")
     setup.add_argument("--erlaube-admin", action="store_true", help="Nur für Tests")
     teardown = commands.add_parser("remove")
     teardown.add_argument("--daten-loeschen", action="store_true",

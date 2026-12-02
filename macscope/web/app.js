@@ -16,7 +16,8 @@ const names = {
   "action.refused":"Beenden-Anfrage abgelehnt", "action.unconfirmed":"App-Ende nicht bestätigt",
   "action.failed":"Fernaktion fehlgeschlagen", "action.expired":"Fernaktion abgelaufen",
   "viewer.requested":"Live-Bild angefragt", "viewer.refused":"Live-Bild abgelehnt",
-  "viewer.opened":"Live-Bild verbunden", "viewer.closed":"Live-Bild getrennt"
+  "viewer.opened":"Live-Bild verbunden", "viewer.closed":"Live-Bild getrennt",
+  "user.idle":"Keine Eingabe", "user.active":"Wieder aktiv"
 };
 const modeLabels = {view:"Ansehen", control:"Steuern"};
 function element(tag, cls, content) {
@@ -185,7 +186,9 @@ async function poll() {
     $("demo").hidden = !status.demo; $("paused").hidden = !status.paused;
     $("offline").hidden = status.agent_online;
     $("active").textContent = status.active_app?.name || "—";
-    $("activeBundle").textContent = status.active_app?.bundle_id || "Keine aktive Anwendung gemeldet";
+    $("activeBundle").textContent = status.idle_since
+      ? "Keine Eingabe seit " + new Date(status.idle_since * 1000).toLocaleTimeString("de-AT", {hour:"2-digit", minute:"2-digit"})
+      : status.active_app?.bundle_id || "Keine aktive Anwendung gemeldet";
     $("retention").textContent = status.retention_days + " Tage";
     $("scope").textContent = status.scope;
     renderApps(apps.apps);

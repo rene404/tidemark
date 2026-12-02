@@ -25,6 +25,7 @@ Bibliotheken oder Dienste.
 | Datei | Aufgabe |
 | --- | --- |
 | `macscope/platform_macos.py` | NSWorkspace-Ereignisse, Menüleiste, Snapshot und normale Beenden-Anfrage |
+| `macscope/idle.py` | Leerlauf-Erkennung: Zeit seit der letzten Eingabe (CoreGraphics per ctypes), Zustandsmaschine für `user.idle` / `user.active` |
 | `macscope/service.py` | Zustand, Begrenzung der Aufträge, Freigabeliste, Bestätigung und Ablauf |
 | `macscope/store.py` | SQLite, Cursor, Aufbewahrung und persistentes Aktionsprotokoll |
 | `macscope/websocket.py`, `macscope/stream.py` | Live-Bild Schicht 2: minimales WebSocket, Strom-Protokoll v0, geprüfte Weiterleitung, Demo-Quelle |
@@ -51,6 +52,16 @@ im Browser in der lokalen Zeitzone. Filter sind SQL-Parameter; Cursor basieren
 auf der ID. Beim Start beobachtete Apps werden ausdrücklich nicht als neu
 gestartet ausgegeben. Anwendungsereignisse werden während einer sichtbaren
 Pause verworfen; Aktionsaufträge bleiben weiterhin protokolliert.
+
+**Leerlauf:** Der Agent fragt jede Sekunde ab, wie lange die letzte Eingabe
+(Maus, Tastatur, Trackpad, systemweit) her ist; die Eingabe selbst wird nie
+gelesen. Ab der Schwelle (`--idle-minutes` bzw. `idle_minutes`, Standard 5)
+entsteht `user.idle`, rückdatiert auf die letzte Eingabe (`details.since`), bei
+der nächsten Eingabe `user.active` mit der Dauer (`details.idle_seconds`).
+Ruhezustand und Wechsel in ein anderes Konto beenden einen laufenden Leerlauf
+ohne Ereignis und setzen die Erkennung aus; nach Aufwachen bzw. Rückkehr zählt
+nur die Zeit ab diesem Moment. Während einer Pause entstehen keine
+Leerlauf-Ereignisse.
 
 Ein Zwischenstand im Dashboard wird jede drei Sekunden abgefragt. Die
 Standardansicht hält höchstens die jüngsten 500 Ereignisse im DOM. Beim Laden

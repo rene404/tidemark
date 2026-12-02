@@ -14,6 +14,7 @@ import sys
 import threading
 from pathlib import Path
 
+from . import idle
 from . import managed as managed_config
 from . import viewer
 from .service import Service
@@ -62,6 +63,8 @@ def main():
     parser.add_argument("--retention-days", type=int, default=30)
     parser.add_argument("--allow-app", action="append", default=[], help="Zusätzlich lokal freigegebene Bundle-ID")
     parser.add_argument("--viewer-host", help="Tailscale-Name dieses Macs für das Live-Bild (vnc://)")
+    parser.add_argument("--idle-minutes", type=int, default=idle.DEFAULT_MINUTES,
+                        help="Minuten ohne Eingabe, ab denen Leerlauf protokolliert wird (1–240)")
     args = parser.parse_args()
     if args.command == "diagnose":
         try:
@@ -115,9 +118,13 @@ def main():
             # Exit 0: launchd startet den Agenten für fremde Konten nicht neu.
             print(f"Verwalteter Modus gilt für {managed.target_user}, nicht für {user}. Kein Start.")
             return
-        if args.allow_app or args.port != 8765 or args.retention_days != 30 or args.viewer_host:
+        if (args.allow_app or args.port != 8765 or args.retention_days != 30 or args.viewer_host
+                or args.idle_minutes != idle.DEFAULT_MINUTES):
             print("Verwalteter Modus: Einstellungen kommen aus managed.json, Startoptionen werden ignoriert.")
         args.port, args.retention_days, args.viewer_host = managed.port, managed.retention_days, managed.viewer_host
+        args.idle_minutes = managed.idle_minutes
+    if not idle.valid_minutes(args.idle_minutes):
+        parser.error("--idle-minutes: 1–240.")
     if args.viewer_host is not None and not viewer.valid_host(args.viewer_host):
         parser.error("--viewer-host: nur Hostname oder IP (Tailscale-Name).")
     directory = args.data_dir or Path.home() / "Library" / "Application Support" / ("MacScope-Demo" if args.demo else "MacScope")
@@ -157,7 +164,8 @@ def main():
     backend = viewer.DemoBackend() if args.demo else viewer.AppleBackend(args.viewer_host)
     heartbeat = directory / managed_config.HEARTBEAT_NAME if managed else None
     service = Service(store, allowed_bundles=allowed, demo=args.demo, managed=bool(managed), viewer=backend,
-                      heartbeat_path=heartbeat, heartbeat_interval=managed_config.HEARTBEAT_INTERVAL)
+                      heartbeat_path=heartbeat, heartbeat_interval=managed_config.HEARTBEAT_INTERVAL,
+                      idle_minutes=args.idle_minutes)
     server = None
     try:
         server = make_server(service, token, args.port)
