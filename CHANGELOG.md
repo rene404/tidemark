@@ -36,6 +36,9 @@ phase A ([#9](https://github.com/rene404/tidemark/issues/9), [docs](docs/VIEWER-
   (frames, cursor, pointer/wheel/key input), checked relay with mode lock, size
   and rate limits; one-time session IDs; demo source uses the embedded viewer
   (Apple Screen Sharing stays external).
+- **Idle detection**: periods without mouse, keyboard or trackpad input
+  (`user.idle` / `user.active`, threshold `--idle-minutes` / `idle_minutes`,
+  default 5); sleep and switching to another account do not count as idle.
 - `--port` for `install.command`, `start.command` and `autostart.py install`; the
   autostart writes the port into the LaunchAgent (unmanaged mode).
 - `tools/capture-probe`: Swift test tool for phase-B risks (screen-recording
