@@ -13,12 +13,17 @@ import time
 
 from . import __version__
 from .idle import DEFAULT_MINUTES, IdleWatcher
+from .screenlock import LockWatcher
 from .store import Store
 from .viewer import MODES, NoBackend, duration_text
 
 
-_IDLE_SUSPEND = {"system.sleep", "session.inactive"}
-_IDLE_RESUME = {"system.wake", "session.active"}
+# Ereignis -> (Grund, ausgesetzt?). Leerlauf zählt nur, solange kein Grund besteht.
+_IDLE_REASONS = {
+    "system.sleep": ("sleep", True), "system.wake": ("sleep", False),
+    "session.inactive": ("session", True), "session.active": ("session", False),
+    "screen.locked": ("lock", True), "screen.unlocked": ("lock", False),
+}
 
 
 class ServiceError(Exception):
@@ -65,9 +70,10 @@ class Service:
         self._session = None
         self._idle = IdleWatcher(idle_minutes * 60)
         self._idle_minutes = idle_minutes
-        # Kein Leerlauf während Ruhezustand oder wenn ein anderes Konto die Sitzung hat
-        # (die Eingabezeit gilt systemweit und käme sonst vom anderen Konto).
-        self._idle_suspended = False
+        # Kein Leerlauf während Ruhezustand, gesperrtem Bildschirm oder wenn ein anderes Konto
+        # die Sitzung hat (die Eingabezeit gilt systemweit und käme sonst vom anderen Konto).
+        self._idle_suspended = set()
+        self._lock_watcher = LockWatcher()
         store.recover_commands()
         store.prune()
         store.event("agent.started", details={"version": __version__, "demo": demo, "managed": managed})
@@ -89,6 +95,7 @@ class Service:
                 "snapshot_age_seconds": round(age, 1) if age is not None else None,
                 "active_app": copy.deepcopy(self._active),
                 "idle_since": self._idle.idle_since, "idle_minutes": self._idle_minutes,
+                "screen_locked_since": self._lock_watcher.locked_since,
                 "retention_days": self.store.retention_days,
                 "scope": "Anwendungen der angemeldeten Benutzersitzung",
             }
@@ -101,9 +108,13 @@ class Service:
 
     def record(self, kind, app=None, details=None):
         with self._lock:
-            if kind in _IDLE_SUSPEND or kind in _IDLE_RESUME:
+            if kind in _IDLE_REASONS:
+                reason, suspend = _IDLE_REASONS[kind]
                 self._idle.reset(time.time())
-                self._idle_suspended = kind in _IDLE_SUSPEND
+                if suspend:
+                    self._idle_suspended.add(reason)
+                else:
+                    self._idle_suspended.discard(reason)
             if self._paused:
                 return
             self.store.event(kind, app, details)
@@ -257,10 +268,23 @@ class Service:
         for kind, details in events:
             self.record(kind, details=details)
 
+    def watch_lock(self, locked, now=None):
+        """Aktuellen Sperrzustand auswerten (``None`` = unbekannt); meldet nur Wechsel."""
+        with self._lock:
+            events = self._lock_watcher.observe(locked, time.time() if now is None else now)
+            for kind, details in events:
+                self.record(kind, details=details)
+
     def tick(self, adapter):
         """Must be called on the AppKit main thread. adapter.quit rechecks live identity."""
         self.beat()
         self.watch_viewer()
+        screen_locked = getattr(adapter, "screen_locked", None)
+        if screen_locked is not None:
+            try:
+                self.watch_lock(screen_locked())
+            except Exception:
+                logging.getLogger(__name__).exception("Sperrzustand nicht abfragbar")
         idle_seconds = getattr(adapter, "idle_seconds", None)
         if idle_seconds is not None:
             try:
