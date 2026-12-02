@@ -11,6 +11,7 @@ import objc
 
 from .idle import seconds_since_input_source
 from .screenlock import LOCKED_NOTIFICATION, UNLOCKED_NOTIFICATION, screen_locked_source
+from .installs import InstallWatcher
 
 log = logging.getLogger(__name__)
 
@@ -25,12 +26,20 @@ def describe(app):
     }
 
 
+def added_to_directory(path):
+    """„Hinzugefügt am“ (wie im Finder) als Unix-Zeit oder ``None``."""
+    url = Foundation.NSURL.fileURLWithPath_(path)
+    ok, value, _error = url.getResourceValue_forKey_error_(None, Foundation.NSURLAddedToDirectoryDateKey, None)
+    return value.timeIntervalSince1970() if ok and value is not None else None
+
+
 class Adapter:
     def __init__(self):
         self.workspace = AppKit.NSWorkspace.sharedWorkspace()
         self._input_source = seconds_since_input_source()
         self._lock_source = screen_locked_source()
         self.lock_hint = None  # letzter Wert der verteilten Mitteilungen
+        self.install_watcher = InstallWatcher(added_at=added_to_directory)
 
     def idle_seconds(self):
         return self._input_source() if self._input_source else None
