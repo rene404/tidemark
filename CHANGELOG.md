@@ -38,7 +38,19 @@ phase A ([#9](https://github.com/rene404/tidemark/issues/9), [docs](docs/VIEWER-
   (Apple Screen Sharing stays external).
 - **Idle detection**: periods without mouse, keyboard or trackpad input
   (`user.idle` / `user.active`, threshold `--idle-minutes` / `idle_minutes`,
-  default 5); sleep and switching to another account do not count as idle.
+  default 5); sleep, a locked screen and switching to another account do not
+  count as idle.
+- **Screen lock detection**: `screen.locked` / `screen.unlocked` with duration,
+  read from the session dictionary (`CGSSessionScreenIsLocked`); distributed
+  notifications only trigger an immediate check. The dashboard shows
+  "Bildschirm gesperrt seit …".
+- **Remote access tools and new apps**: a built-in list of remote access tools
+  (bundle ID and name match) raises `security.remote_tool` when one is launched,
+  already running at agent start or installed; the dashboard shows a warning
+  while one is running. New `.app` bundles in `/Applications` and
+  `~/Applications` are recorded as `app.installed`, including apps added while
+  the agent was not running. Nothing is blocked or removed.
+- Dashboard headline shows the device name.
 - `--port` for `install.command`, `start.command` and `autostart.py install`; the
   autostart writes the port into the LaunchAgent (unmanaged mode).
 - `tools/capture-probe`: Swift test tool for phase-B risks (screen-recording
