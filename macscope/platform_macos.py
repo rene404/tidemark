@@ -10,6 +10,7 @@ import Foundation
 import objc
 
 from .idle import seconds_since_input_source
+from .screenlock import LOCKED_NOTIFICATION, UNLOCKED_NOTIFICATION, screen_locked_source
 
 log = logging.getLogger(__name__)
 
@@ -28,9 +29,16 @@ class Adapter:
     def __init__(self):
         self.workspace = AppKit.NSWorkspace.sharedWorkspace()
         self._input_source = seconds_since_input_source()
+        self._lock_source = screen_locked_source()
+        self.lock_hint = None  # letzter Wert der verteilten Mitteilungen
 
     def idle_seconds(self):
         return self._input_source() if self._input_source else None
+
+    def screen_locked(self):
+        """Sitzungs-Dictionary zuerst; die Mitteilungen nur, wenn es nichts liefert."""
+        locked = self._lock_source() if self._lock_source else None
+        return self.lock_hint if locked is None else locked
 
     def apps(self):
         return sorted([describe(app) for app in self.workspace.runningApplications()
@@ -100,6 +108,18 @@ class MenuDelegate(Foundation.NSObject):
                 observer = center.addObserverForName_object_queue_usingBlock_(
                     notification_name, None, Foundation.NSOperationQueue.mainQueue(), receive)
                 self.observers.append(observer)
+            self.lock_observers = []
+            distributed = Foundation.NSDistributedNotificationCenter.defaultCenter()
+            for notification_name, hint in ((LOCKED_NOTIFICATION, True), (UNLOCKED_NOTIFICATION, False)):
+                def receive_lock(note, locked=hint):
+                    try:
+                        self.adapter.lock_hint = locked
+                        self.service.watch_lock(self.adapter.screen_locked())
+                    except Exception:
+                        log.exception("Sperr-Mitteilung konnte nicht verarbeitet werden")
+                self.lock_observers.append(distributed.addObserverForName_object_queue_usingBlock_(
+                    notification_name, None, Foundation.NSOperationQueue.mainQueue(), receive_lock))
+            self.service.watch_lock(self.adapter.screen_locked())
             self.refresh()
             for app in self.adapter.apps():
                 self.service.record("app.observed", app)
@@ -173,6 +193,9 @@ class MenuDelegate(Foundation.NSObject):
         center = self.adapter.workspace.notificationCenter()
         for observer in self.observers:
             center.removeObserver_(observer)
+        distributed = Foundation.NSDistributedNotificationCenter.defaultCenter()
+        for observer in getattr(self, "lock_observers", []):
+            distributed.removeObserver_(observer)
         self.service.close()
 
 

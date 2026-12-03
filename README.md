@@ -39,8 +39,8 @@ flowchart LR
 ```
 
 - An **agent** runs in the logged-in user session on the target Mac. It records
-  app launches, quits, activations, sleep and wake, and periods without user
-  input (idle, default 5 minutes) into a local SQLite database and serves a dashboard on `127.0.0.1` only.
+  app launches, quits, activations, sleep and wake, screen lock / unlock, and
+  periods without user input (idle, default 5 minutes) into a local SQLite database and serves a dashboard on `127.0.0.1` only.
 - The **viewer** opens that dashboard through an SSH tunnel over Tailscale.
   Access additionally requires a secret access token.
 - **Live screen (phase A):** the dashboard opens Apple's built-in Screen
@@ -55,7 +55,7 @@ flowchart LR
 
 | Area | What it does |
 |---|---|
-| Timeline | GUI app launched / quit / activated, sleep / wake, session changes; apps already running at agent start are marked as such, not as new launches |
+| Timeline | GUI app launched / quit / activated, sleep / wake, screen lock / unlock, session changes; apps already running at agent start are marked as such, not as new launches |
 | Running apps | Name, bundle ID, PID and launch time, refreshed every second |
 | Remote quit | Normal quit request for allow-listed apps (Firefox by default). "Request sent" and "app actually quit" are separate, logged states |
 | Live screen | Opens Apple Screen Sharing over Tailscale; every request and every actual connection (peer, duration) is logged in the timeline |
@@ -183,6 +183,8 @@ save or "close tabs?" dialog keeps the app open, it is reported as
 `--idle-minutes` sets how long without mouse, keyboard or trackpad input counts
 as idle (`user.idle` / `user.active` in the timeline, "Keine Eingabe seit …" in
 the dashboard). Only the time since the last input is read, never the input itself.
+Time with the screen locked never counts as idle; it appears as `screen.locked` /
+`screen.unlocked` instead.
 
 `--port` changes the local port (the tunnel target must match); the bind
 address is always `127.0.0.1`. In managed mode these options are ignored and

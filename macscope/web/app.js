@@ -17,7 +17,8 @@ const names = {
   "action.failed":"Fernaktion fehlgeschlagen", "action.expired":"Fernaktion abgelaufen",
   "viewer.requested":"Live-Bild angefragt", "viewer.refused":"Live-Bild abgelehnt",
   "viewer.opened":"Live-Bild verbunden", "viewer.closed":"Live-Bild getrennt",
-  "user.idle":"Keine Eingabe", "user.active":"Wieder aktiv"
+  "user.idle":"Keine Eingabe", "user.active":"Wieder aktiv",
+  "screen.locked":"Bildschirm gesperrt", "screen.unlocked":"Bildschirm entsperrt"
 };
 const modeLabels = {view:"Ansehen", control:"Steuern"};
 function element(tag, cls, content) {
@@ -187,8 +188,9 @@ async function poll() {
     $("demo").hidden = !status.demo; $("paused").hidden = !status.paused;
     $("offline").hidden = status.agent_online;
     $("active").textContent = status.active_app?.name || "—";
-    $("activeBundle").textContent = status.idle_since
-      ? "Keine Eingabe seit " + new Date(status.idle_since * 1000).toLocaleTimeString("de-AT", {hour:"2-digit", minute:"2-digit"})
+    const clock = t => new Date(t * 1000).toLocaleTimeString("de-AT", {hour:"2-digit", minute:"2-digit"});
+    $("activeBundle").textContent = status.screen_locked_since ? "Bildschirm gesperrt seit " + clock(status.screen_locked_since)
+      : status.idle_since ? "Keine Eingabe seit " + clock(status.idle_since)
       : status.active_app?.bundle_id || "Keine aktive Anwendung gemeldet";
     $("retention").textContent = status.retention_days + " Tage";
     $("scope").textContent = status.scope;
