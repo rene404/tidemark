@@ -13,12 +13,28 @@ import time
 
 from . import __version__
 from .idle import DEFAULT_MINUTES, IdleWatcher
+from .screenlock import LockWatcher
+from .remotetools import RemoteTools
 from .store import Store
 from .viewer import MODES, NoBackend, duration_text
 
 
-_IDLE_SUSPEND = {"system.sleep", "session.inactive"}
-_IDLE_RESUME = {"system.wake", "session.active"}
+# Ereignis -> (Grund, ausgesetzt?). Leerlauf zählt nur, solange kein Grund besteht.
+_IDLE_REASONS = {
+    "system.sleep": ("sleep", True), "system.wake": ("sleep", False),
+    "session.inactive": ("session", True), "session.active": ("session", False),
+    "screen.locked": ("lock", True), "screen.unlocked": ("lock", False),
+}
+
+
+_REMOTE_TOOL_REASONS = {"app.launched": "launched", "app.observed": "running"}
+_REMOTE_TOOL_TEXT = {"launched": "gestartet", "running": "läuft beim Agent-Start", "installed": "installiert"}
+INSTALL_SCAN_INTERVAL = 5.0
+
+
+def _remote_tool_details(app, reason, **extra):
+    label = app.get("name") or app.get("bundle_id")
+    return {"reason": reason, **extra, "message": f"Fernwartungs-Werkzeug {_REMOTE_TOOL_TEXT[reason]}: {label}"}
 
 
 class ServiceError(Exception):
@@ -42,7 +58,8 @@ class ViewerSession:
 
 class Service:
     def __init__(self, store: Store, allowed_bundles=None, demo=False, managed=False, viewer=None,
-                 heartbeat_path=None, heartbeat_interval=10, idle_minutes=DEFAULT_MINUTES):
+                 heartbeat_path=None, heartbeat_interval=10, idle_minutes=DEFAULT_MINUTES,
+                 remote_tools=None):
         self.store = store
         self.allowed_bundles = frozenset({"org.mozilla.firefox"} if allowed_bundles is None else allowed_bundles)
         self.demo = demo
@@ -65,12 +82,25 @@ class Service:
         self._session = None
         self._idle = IdleWatcher(idle_minutes * 60)
         self._idle_minutes = idle_minutes
-        # Kein Leerlauf während Ruhezustand oder wenn ein anderes Konto die Sitzung hat
-        # (die Eingabezeit gilt systemweit und käme sonst vom anderen Konto).
-        self._idle_suspended = False
+        # Kein Leerlauf während Ruhezustand, gesperrtem Bildschirm oder wenn ein anderes Konto
+        # die Sitzung hat (die Eingabezeit gilt systemweit und käme sonst vom anderen Konto).
+        self._idle_suspended = set()
+        self._lock_watcher = LockWatcher()
+        self.remote_tools = remote_tools or RemoteTools()
+        self._last_install_scan = None
         store.recover_commands()
         store.prune()
+        self.previous_event_at = self._last_event_time()
         store.event("agent.started", details={"version": __version__, "demo": demo, "managed": managed})
+
+    def _last_event_time(self):
+        """Zeit des letzten Ereignisses des vorigen Laufs (für Installationen in der Zwischenzeit)."""
+        try:
+            events = self.store.events(limit=1)["events"]
+        except Exception:
+            logging.getLogger(__name__).exception("Letztes Ereignis nicht lesbar")
+            return None
+        return events[0]["timestamp"] if events else None
 
     def update(self, apps, active=None):
         with self._lock:
@@ -89,6 +119,9 @@ class Service:
                 "snapshot_age_seconds": round(age, 1) if age is not None else None,
                 "active_app": copy.deepcopy(self._active),
                 "idle_since": self._idle.idle_since, "idle_minutes": self._idle_minutes,
+                "screen_locked_since": self._lock_watcher.locked_since,
+                "remote_tools_running": sorted({app["name"] for app in self._apps
+                                                if self.remote_tools.matches(app.get("bundle_id"), app.get("name"))}),
                 "retention_days": self.store.retention_days,
                 "scope": "Anwendungen der angemeldeten Benutzersitzung",
             }
@@ -101,12 +134,19 @@ class Service:
 
     def record(self, kind, app=None, details=None):
         with self._lock:
-            if kind in _IDLE_SUSPEND or kind in _IDLE_RESUME:
+            if kind in _IDLE_REASONS:
+                reason, suspend = _IDLE_REASONS[kind]
                 self._idle.reset(time.time())
-                self._idle_suspended = kind in _IDLE_SUSPEND
+                if suspend:
+                    self._idle_suspended.add(reason)
+                else:
+                    self._idle_suspended.discard(reason)
             if self._paused:
                 return
             self.store.event(kind, app, details)
+            reason = _REMOTE_TOOL_REASONS.get(kind)
+            if reason and app and self.remote_tools.matches(app.get("bundle_id"), app.get("name")):
+                self.store.event("security.remote_tool", app, _remote_tool_details(app, reason))
 
     def toggle_pause(self):
         if self.managed:
@@ -257,10 +297,44 @@ class Service:
         for kind, details in events:
             self.record(kind, details=details)
 
+    def watch_lock(self, locked, now=None):
+        """Aktuellen Sperrzustand auswerten (``None`` = unbekannt); meldet nur Wechsel."""
+        with self._lock:
+            events = self._lock_watcher.observe(locked, time.time() if now is None else now)
+            for kind, details in events:
+                self.record(kind, details=details)
+
+    def watch_installs(self, watcher, now=None):
+        """Neue Apps als ``app.installed`` (Fernwartungs-Werkzeuge zusätzlich als ``security.remote_tool``)."""
+        for found in watcher.scan(time.time() if now is None else now, self.previous_event_at):
+            app = {"name": found["name"], "bundle_id": found["bundle_id"]}
+            offline = {"while_offline": True} if found.get("while_offline") else {}
+            if self.remote_tools.matches(app["bundle_id"], app["name"]):
+                self.record("security.remote_tool", app,
+                            _remote_tool_details(app, "installed", path=found["path"], **offline))
+            else:
+                note = " (während der Agent nicht lief; evtl. Update)" if offline else ""
+                self.record("app.installed", app, {"path": found["path"], **offline,
+                                                   "message": found["path"] + note})
+
     def tick(self, adapter):
         """Must be called on the AppKit main thread. adapter.quit rechecks live identity."""
         self.beat()
         self.watch_viewer()
+        screen_locked = getattr(adapter, "screen_locked", None)
+        if screen_locked is not None:
+            try:
+                self.watch_lock(screen_locked())
+            except Exception:
+                logging.getLogger(__name__).exception("Sperrzustand nicht abfragbar")
+        watcher = getattr(adapter, "install_watcher", None)
+        if watcher is not None and (self._last_install_scan is None
+                                    or time.monotonic() - self._last_install_scan >= INSTALL_SCAN_INTERVAL):
+            self._last_install_scan = time.monotonic()
+            try:
+                self.watch_installs(watcher)
+            except Exception:
+                logging.getLogger(__name__).exception("Installationen nicht prüfbar")
         idle_seconds = getattr(adapter, "idle_seconds", None)
         if idle_seconds is not None:
             try:

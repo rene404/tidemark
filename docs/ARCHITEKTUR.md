@@ -26,6 +26,9 @@ Bibliotheken oder Dienste.
 | --- | --- |
 | `macscope/platform_macos.py` | NSWorkspace-Ereignisse, Menüleiste, Snapshot und normale Beenden-Anfrage |
 | `macscope/idle.py` | Leerlauf-Erkennung: Zeit seit der letzten Eingabe (CoreGraphics per ctypes), Zustandsmaschine für `user.idle` / `user.active` |
+| `macscope/screenlock.py` | Bildschirmsperre: Sitzungs-Dictionary (CoreGraphics per ctypes), Zustandsmaschine für `screen.locked` / `screen.unlocked` |
+| `macscope/remotetools.py` | Eingebaute Liste der Fernwartungs-Werkzeuge (Bundle-ID exakt/Präfix, Namensteile), nur erweiterbar |
+| `macscope/installs.py` | Neue Apps in `/Applications` und `~/Applications`: Verzeichnisvergleich, Info.plist, Bestand beim Start |
 | `macscope/service.py` | Zustand, Begrenzung der Aufträge, Freigabeliste, Bestätigung und Ablauf |
 | `macscope/store.py` | SQLite, Cursor, Aufbewahrung und persistentes Aktionsprotokoll |
 | `macscope/websocket.py`, `macscope/stream.py` | Live-Bild Schicht 2: minimales WebSocket, Strom-Protokoll v0, geprüfte Weiterleitung, Demo-Quelle |
@@ -58,10 +61,31 @@ Pause verworfen; Aktionsaufträge bleiben weiterhin protokolliert.
 gelesen. Ab der Schwelle (`--idle-minutes` bzw. `idle_minutes`, Standard 5)
 entsteht `user.idle`, rückdatiert auf die letzte Eingabe (`details.since`), bei
 der nächsten Eingabe `user.active` mit der Dauer (`details.idle_seconds`).
-Ruhezustand und Wechsel in ein anderes Konto beenden einen laufenden Leerlauf
-ohne Ereignis und setzen die Erkennung aus; nach Aufwachen bzw. Rückkehr zählt
-nur die Zeit ab diesem Moment. Während einer Pause entstehen keine
-Leerlauf-Ereignisse.
+Ruhezustand, gesperrter Bildschirm und Wechsel in ein anderes Konto beenden
+einen laufenden Leerlauf ohne Ereignis und setzen die Erkennung aus, solange
+einer dieser Gründe besteht; danach zählt nur die Zeit ab diesem Moment.
+Während einer Pause entstehen keine Leerlauf-Ereignisse.
+
+**Bildschirmsperre:** Maßgeblich ist der Schlüssel `CGSSessionScreenIsLocked`
+im Sitzungs-Dictionary (`CGSessionCopyCurrentDictionary`), jede Sekunde
+abgefragt; er steht dort nur, solange gesperrt ist. Die verteilten Mitteilungen
+`com.apple.screenIsLocked` / `com.apple.screenIsUnlocked` lösen nur eine
+sofortige Abfrage aus und zählen selbst nur, wenn das Dictionary nichts liefert.
+Gemeldet werden nur Wechsel: `screen.locked` (beim Agent-Start bereits gesperrt:
+`details.initial`) und `screen.unlocked` mit der Dauer (`details.locked_seconds`).
+
+**Fernwartungs-Werkzeuge und neue Apps:** Startet eine App, deren Bundle-ID
+oder Name auf der Liste steht (`app.launched`, oder beim Agent-Start schon
+laufend: `app.observed`), entsteht zusätzlich `security.remote_tool`
+(`details.reason`: `launched` / `running` / `installed`). Alle fünf Sekunden
+vergleicht der Agent die `.app`-Bundles in `/Applications` und
+`~/Applications` (bis eine Ebene tief). Neue Apps ergeben `app.installed`
+(Name, Bundle-ID, Pfad), Fernwartungs-Werkzeuge stattdessen
+`security.remote_tool`. Der erste Durchlauf lernt den Bestand; gemeldet werden
+dabei nur Apps, deren „Hinzugefügt am“ nach dem letzten Ereignis des vorigen
+Laufs liegt (`details.while_offline`; das können auch Updates sein). Einmal
+gesehene Pfade bleiben bis zum Ende des Laufs bekannt, damit ein Update, das
+das Bundle austauscht, nichts meldet. Blockiert oder entfernt wird nichts.
 
 Ein Zwischenstand im Dashboard wird jede drei Sekunden abgefragt. Die
 Standardansicht hält höchstens die jüngsten 500 Ereignisse im DOM. Beim Laden

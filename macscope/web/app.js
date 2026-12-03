@@ -17,7 +17,9 @@ const names = {
   "action.failed":"Fernaktion fehlgeschlagen", "action.expired":"Fernaktion abgelaufen",
   "viewer.requested":"Live-Bild angefragt", "viewer.refused":"Live-Bild abgelehnt",
   "viewer.opened":"Live-Bild verbunden", "viewer.closed":"Live-Bild getrennt",
-  "user.idle":"Keine Eingabe", "user.active":"Wieder aktiv"
+  "user.idle":"Keine Eingabe", "user.active":"Wieder aktiv",
+  "screen.locked":"Bildschirm gesperrt", "screen.unlocked":"Bildschirm entsperrt",
+  "app.installed":"App installiert", "security.remote_tool":"Fernwartungs-Werkzeug"
 };
 const modeLabels = {view:"Ansehen", control:"Steuern"};
 function element(tag, cls, content) {
@@ -48,12 +50,13 @@ function renderEvents() {
   rows.sort((a,b) => b.id-a.id);
   for (const row of rows) {
     const action = row.kind.startsWith("action.") || row.kind.startsWith("viewer.");
-    const li = element("li", "event" + (action ? " action" : ""));
+    const alert = row.kind.startsWith("security.");
+    const li = element("li", "event" + (alert ? " alert" : action ? " action" : ""));
     const date = new Date(row.timestamp * 1000);
     const time = element("time", "", date.toLocaleTimeString("de-AT", {hour:"2-digit", minute:"2-digit", second:"2-digit"}));
     time.dateTime = date.toISOString();
     time.append(element("small", "", date.toLocaleDateString("de-AT", {day:"2-digit", month:"2-digit"})));
-    const mark = element("span", "eventmark", row.kind.startsWith("viewer.") ? "◎" : action ? "↗" : row.kind === "app.activated" ? "●" : row.kind.includes("terminated") ? "−" : "+");
+    const mark = element("span", "eventmark", alert ? "!" : row.kind.startsWith("viewer.") ? "◎" : action ? "↗" : row.kind === "app.activated" ? "●" : row.kind.includes("terminated") ? "−" : "+");
     mark.setAttribute("aria-hidden", "true");
     const body = element("div");
     body.append(element("strong", "", row.app_name || "iMac"));
@@ -186,9 +189,14 @@ async function poll() {
     $("version").textContent = "LOCAL / " + status.version;
     $("demo").hidden = !status.demo; $("paused").hidden = !status.paused;
     $("offline").hidden = status.agent_online;
+    const tools = status.remote_tools_running || [];
+    $("remoteTool").hidden = tools.length === 0;
+    $("remoteTool").textContent = "Fernwartungs-Werkzeug läuft: " + tools.join(", ")
+      + ". Wenn das niemand Vertrautes eingerichtet hat, Verbindung trennen und nachfragen.";
     $("active").textContent = status.active_app?.name || "—";
-    $("activeBundle").textContent = status.idle_since
-      ? "Keine Eingabe seit " + new Date(status.idle_since * 1000).toLocaleTimeString("de-AT", {hour:"2-digit", minute:"2-digit"})
+    const clock = t => new Date(t * 1000).toLocaleTimeString("de-AT", {hour:"2-digit", minute:"2-digit"});
+    $("activeBundle").textContent = status.screen_locked_since ? "Bildschirm gesperrt seit " + clock(status.screen_locked_since)
+      : status.idle_since ? "Keine Eingabe seit " + clock(status.idle_since)
       : status.active_app?.bundle_id || "Keine aktive Anwendung gemeldet";
     $("retention").textContent = status.retention_days + " Tage";
     $("scope").textContent = status.scope;
