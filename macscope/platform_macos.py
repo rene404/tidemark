@@ -130,14 +130,21 @@ class MenuDelegate(Foundation.NSObject):
                     notification_name, None, Foundation.NSOperationQueue.mainQueue(), receive_lock))
             self.service.watch_lock(self.adapter.screen_locked())
             self.refresh()
-            for app in self.adapter.apps():
-                self.service.record("app.observed", app)
+            self.observe_running()
             self.timer = Foundation.NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
                 1.0, self, "tick:", None, True)
         except Exception:
             log.exception("MacScope konnte AppKit nicht starten")
             self.failed = True
             AppKit.NSApplication.sharedApplication().terminate_(None)
+
+    @objc.python_method
+    def observe_running(self):
+        """Laufende Apps als ``app.observed``; die aktive mit ``frontmost`` (für die Nutzungszeit)."""
+        active = self.adapter.active()
+        for app in self.adapter.apps():
+            frontmost = active is not None and app["pid"] == active["pid"]
+            self.service.record("app.observed", app, {"frontmost": True} if frontmost else None)
 
     @objc.python_method
     def refresh(self):
@@ -188,8 +195,7 @@ class MenuDelegate(Foundation.NSObject):
         self.title_item.setTitle_("MacScope · pausiert" if paused else "MacScope · Aufzeichnung aktiv")
         self.pause_item.setTitle_("Aufzeichnung fortsetzen" if paused else "Aufzeichnung pausieren")
         if not paused:
-            for app in self.adapter.apps():
-                self.service.record("app.observed", app)
+            self.observe_running()
 
     def stop_(self, sender):
         if self.managed:

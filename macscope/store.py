@@ -10,6 +10,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from . import summary as usage
+
 
 def private_directory(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -131,6 +133,19 @@ class Store:
             item["details"] = json.loads(item["details"])
             result.append(item)
         return {"events": result, "has_more": len(rows) > limit}
+
+    def summary(self, boundaries, now=None):
+        """Nutzung je Tag zwischen den Grenzen (siehe ``macscope.summary``)."""
+        usage.validate_boundaries(boundaries)
+        marks = ",".join("?" * len(usage.KINDS))
+        with self.connect() as connection:
+            rows = connection.execute(
+                f"SELECT timestamp,kind,app_name,bundle_id,details FROM events"
+                f" WHERE timestamp >= ? AND timestamp < ? AND kind IN ({marks}) ORDER BY timestamp, id",
+                [boundaries[0] - usage.LOOKBACK, boundaries[-1], *usage.KINDS],
+            ).fetchall()
+        events = [{**dict(row), "details": json.loads(row["details"])} for row in rows]
+        return usage.compute(events, boundaries, time.time() if now is None else now)
 
     def create_command(self, target: dict[str, Any]) -> str:
         command_id = secrets.token_hex(16)
