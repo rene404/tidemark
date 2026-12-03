@@ -59,6 +59,8 @@ flowchart LR
 | Running apps | Name, bundle ID, PID and launch time, refreshed every second |
 | Remote quit | Normal quit request for allow-listed apps (Firefox by default). "Request sent" and "app actually quit" are separate, logged states |
 | Live screen | Opens Apple Screen Sharing over Tailscale; every request and every actual connection (peer, duration) is logged in the timeline |
+| Remote access tools | Launching or installing a known remote access tool (AnyDesk, TeamViewer, RustDesk, ScreenConnect, Splashtop, …) is recorded as a highlighted `security.remote_tool` event; the dashboard warns while one is running |
+| New apps | Every new `.app` in `/Applications` or `~/Applications` is recorded as `app.installed`; apps present on first start are learned, not reported |
 | Search | By app / bundle ID and event type, paging into older entries |
 | Retention | 30 days by default, pruned at start and hourly |
 | Managed mode | No pause / quit in the menu bar, settings only from a root-owned file, automatic restart, root watchdog that also detects a hung or stopped agent, timeline stored by a root service (append-only for the user) |
@@ -94,6 +96,7 @@ sudo bash install-managed.command install --user USER --viewer-host TARGET-MAC
 
 Options: `--allow-app BUNDLE-ID` (repeatable; default: Firefox only),
 `--retention-days N`, `--idle-minutes N` (1–240, default 5),
+`--remote-tool BUNDLE-ID` (repeatable, adds to the built-in remote access tool list),
 `--erlaube-admin` (allow an admin target, for tests only).
 The installer refuses admin accounts as targets, puts the program under
 `/Library/Application Support/MacScope` (owned by root), installs a system-wide
@@ -185,6 +188,9 @@ as idle (`user.idle` / `user.active` in the timeline, "Keine Eingabe seit …" i
 the dashboard). Only the time since the last input is read, never the input itself.
 Time with the screen locked never counts as idle; it appears as `screen.locked` /
 `screen.unlocked` instead.
+
+`--remote-tool BUNDLE-ID` adds to the built-in list of remote access tools
+(exact bundle ID, or a prefix ending in `.*`); the built-in list always applies.
 
 `--port` changes the local port (the tunnel target must match); the bind
 address is always `127.0.0.1`. In managed mode these options are ignored and

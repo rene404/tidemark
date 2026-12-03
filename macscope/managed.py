@@ -15,7 +15,7 @@ import stat
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import idle
+from . import idle, remotetools
 from .viewer import valid_host
 
 SYSTEM_DIRECTORY = Path("/Library/Application Support/MacScope")
@@ -42,7 +42,7 @@ HEARTBEAT_STALE_AFTER = 120
 # Exit code for "verwalteter Agent wurde beendet": launchd startet ihn neu.
 EXIT_RESTART = 75
 
-_KEYS = {"target_user", "allow_apps", "retention_days", "port", "viewer_host", "idle_minutes"}
+_KEYS = {"target_user", "allow_apps", "retention_days", "port", "viewer_host", "idle_minutes", "remote_tools"}
 
 
 class ManagedConfigError(Exception):
@@ -57,6 +57,7 @@ class ManagedConfig:
     port: int = 8765
     viewer_host: str | None = None
     idle_minutes: int = idle.DEFAULT_MINUTES
+    remote_tools: tuple = ()  # Ergänzungen zur eingebauten Liste, die nicht verkleinert werden kann
 
 
 def _check_secure(path: Path, owner: int):
@@ -107,7 +108,10 @@ def parse(data) -> ManagedConfig:
     minutes = data.get("idle_minutes", idle.DEFAULT_MINUTES)
     if not idle.valid_minutes(minutes):
         raise ManagedConfigError("idle_minutes muss 1–240 sein.")
-    return ManagedConfig(user, tuple(apps), retention, port, host, minutes)
+    tools = data.get("remote_tools", [])
+    if not isinstance(tools, list) or not all(remotetools.valid_pattern(tool) for tool in tools):
+        raise ManagedConfigError("remote_tools muss eine Liste von Bundle-IDs sein (Präfix mit .*).")
+    return ManagedConfig(user, tuple(apps), retention, port, host, minutes, tuple(tools))
 
 
 def load(path: Path = CONFIG_PATH, owner: int = 0):
