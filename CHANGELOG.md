@@ -3,12 +3,13 @@
 All notable changes to tidemark. Versions follow [Semantic Versioning](https://semver.org/);
 releases are tagged on `main` (gitflow).
 
-## [0.2.0] — unreleased
+## [0.2.0] — 2026-12-04
 
-First release intended to replace TeamViewer (phase 0 + A). **Pending:**
-acceptance on real hardware: phase 0 ([#7](https://github.com/rene404/tidemark/issues/7)),
+First release intended to replace TeamViewer (phase 0 + A). Accepted on real
+hardware: phase 0 ([#7](https://github.com/rene404/tidemark/issues/7)),
 managed mode ([#8](https://github.com/rene404/tidemark/issues/8), [docs](docs/VERWALTETER-MODUS.md)),
-phase A ([#9](https://github.com/rene404/tidemark/issues/9), [docs](docs/VIEWER-NAHT.md)).
+phase A ([#9](https://github.com/rene404/tidemark/issues/9), [docs](docs/VIEWER-NAHT.md)),
+pinned dependencies ([#10](https://github.com/rene404/tidemark/issues/10)).
 
 ### Added
 - **Managed mode**: root-owned `managed.json` with ownership/permission checks
@@ -51,6 +52,13 @@ phase A ([#9](https://github.com/rene404/tidemark/issues/9), [docs](docs/VIEWER-
   `~/Applications` are recorded as `app.installed`, including apps added while
   the agent was not running. Nothing is blocked or removed.
 - Dashboard headline shows the device name.
+- **Daily usage summary** ([#34](https://github.com/rene404/tidemark/issues/34)):
+  foreground time per app per day from stored events, cut at idle, sleep,
+  screen lock, other accounts and paused recording; gaps (agent stopped,
+  unclean restart, paused) are shown instead of estimated. Dashboard panel
+  "Nutzung" with day and week view, `GET /api/summary`; in managed mode the
+  recorder computes it (read-only operation `summary`). The agent marks the
+  frontmost app in `app.observed`.
 - `--port` for `install.command`, `start.command` and `autostart.py install`; the
   autostart writes the port into the LaunchAgent (unmanaged mode).
 - `tools/capture-probe`: Swift test tool for phase-B risks (screen-recording
