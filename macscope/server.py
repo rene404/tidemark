@@ -3,16 +3,33 @@ from __future__ import annotations
 
 import hmac
 import json
+import datetime
 import re
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .service import ServiceError
+from .summary import MAX_DAYS
 from .stream import relay
 from .websocket import WebSocket, accept_key, handshake_key
 
 WEB = Path(__file__).parent / "web"
+
+
+def day_boundaries(date_text, days):
+    """Ortszeit-Mitternachten ab ``date_text`` (JJJJ-MM-TT) für ``days`` Tage, sommerzeitfest."""
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", date_text or "") or not 1 <= days <= MAX_DAYS:
+        raise ValueError("Ungültiger Zeitraum.")
+    first = datetime.date.fromisoformat(date_text)
+    if not datetime.date(2000, 1, 1) <= first <= datetime.date.today() + datetime.timedelta(days=1):
+        raise ValueError("Ungültiger Zeitraum.")
+    result = []
+    for offset in range(days + 1):
+        day = first + datetime.timedelta(days=offset)
+        result.append(time.mktime((day.year, day.month, day.day, 0, 0, 0, 0, 0, -1)))
+    return result
 HOST_PATTERN = re.compile(r"(?:127\.0\.0\.1|localhost):[0-9]{1,5}\Z", re.ASCII)
 
 
@@ -95,6 +112,12 @@ def make_server(service, token: str, port: int = 8765):
                         raise ValueError("Suchtext zu lang.")
                     self._reply(200, service.store.events(before=before, after=after, limit=limit,
                                                          query=query, kind=kind))
+                elif route.path == "/api/summary":
+                    params = parse_qs(route.query, max_num_fields=4)
+                    days = params.get("days", ["1"])[0]
+                    if not days.isdigit():
+                        raise ValueError("Ungültiger Zeitraum.")
+                    self._reply(200, service.store.summary(day_boundaries(params.get("date", [""])[0], int(days))))
                 elif re.fullmatch(r"/api/commands/[0-9a-f]{32}", route.path):
                     command = service.store.command(route.path.rsplit("/", 1)[1])
                     if not command:

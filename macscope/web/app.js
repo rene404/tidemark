@@ -3,6 +3,7 @@ const $ = id => document.getElementById(id);
 let token = "", timer = null, busy = false, rows = [], latest = 0, generation = 0;
 let historyMode = false, selectedApp = null, currentStatus = {}, searchTimer = null;
 let viewerCaps = null, pollCount = 0;
+let usageStart = null, usageSpan = 1, usageBusy = false;
 const pending = new Set();
 const names = {
   "agent.started":"Agent gestartet", "agent.stopped":"Agent beendet",
@@ -202,6 +203,7 @@ async function poll() {
     $("scope").textContent = status.scope;
     renderApps(apps.apps);
     if (!viewerCaps || ++pollCount % 10 === 0) await loadViewer();
+    if (pollCount % 20 === 0 && usageStart && +addDays(usageStart, usageSpan) > Date.now()) loadUsage().catch(() => {});
     else renderViewer();
     if (!historyMode) {
       const params = query(); params.set("after", String(latest));
@@ -230,6 +232,102 @@ async function poll() {
     }
   } finally { busy = false; }
 }
+// --- Nutzung (Tages- und Wochenansicht, /api/summary) ---
+const gapReasons = {stopped:"Agent lief nicht", unclean:"Agent unerwartet beendet, Ende unbekannt", paused:"Aufzeichnung pausiert"};
+function midnight(date) { const day = new Date(date); day.setHours(0, 0, 0, 0); return day; }
+function addDays(date, days) { const day = new Date(date); day.setDate(day.getDate() + days); return midnight(day); }
+function isoDate(date) {
+  return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+}
+function durationLabel(seconds) {
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 1) return seconds > 0 ? "< 1 min" : "0 min";
+  const hours = Math.floor(minutes / 60);
+  return hours ? hours + " h " + String(minutes % 60).padStart(2, "0") + " min" : minutes + " min";
+}
+function clockLabel(t) { return t ? new Date(t * 1000).toLocaleTimeString("de-AT", {hour:"2-digit", minute:"2-digit"}) : "—"; }
+function weekStart(date) { const day = midnight(date); return addDays(day, -((day.getDay() + 6) % 7)); }
+function usageBar(label, seconds, longest, extra) {
+  const li = element("li", "usagebar");
+  const bar = element("span", "bar"); const fill = element("span");
+  fill.style.width = (longest ? Math.max(1, Math.round(100 * seconds / longest)) : 0) + "%";
+  bar.append(fill);
+  li.append(element("span", "label", label), bar, element("span", "value", durationLabel(seconds)));
+  if (extra) extra(li);
+  return li;
+}
+function renderUsage(result) {
+  const days = result.days.filter(day => !day.future);
+  const total = days.reduce((sum, day) => sum + day.total_seconds, 0);
+  const firsts = days.map(day => day.first_activity).filter(Boolean);
+  const lasts = days.map(day => day.last_activity).filter(Boolean);
+  const today = midnight(new Date());
+  const dayText = date => date.toLocaleDateString("de-AT", {weekday:"short", day:"2-digit", month:"2-digit"});
+  if (usageSpan === 1) {
+    $("usageTitle").textContent = +usageStart === +today ? "Heute" : +usageStart === +addDays(today, -1) ? "Gestern"
+      : usageStart.toLocaleDateString("de-AT", {weekday:"long", day:"numeric", month:"long"});
+  } else {
+    $("usageTitle").textContent = "Woche " + dayText(usageStart) + " – " + dayText(addDays(usageStart, 6));
+  }
+  $("usageTotal").textContent = durationLabel(total);
+  $("usageFirst").textContent = usageSpan === 1 ? clockLabel(firsts[0]) : (firsts.length ? dayText(new Date(firsts[0] * 1000)) + " " + clockLabel(firsts[0]) : "—");
+  $("usageLast").textContent = usageSpan === 1 ? clockLabel(lasts[lasts.length - 1]) : (lasts.length ? dayText(new Date(lasts[lasts.length - 1] * 1000)) + " " + clockLabel(lasts[lasts.length - 1]) : "—");
+  const perApp = new Map();
+  for (const day of days) for (const app of day.apps) {
+    const known = perApp.get(app.key) || {name:app.name, seconds:0};
+    known.seconds += app.seconds; perApp.set(app.key, known);
+  }
+  const apps = [...perApp.values()].sort((a, b) => b.seconds - a.seconds || a.name.localeCompare(b.name));
+  const longestApp = apps.length ? apps[0].seconds : 0;
+  $("usageApps").replaceChildren(...apps.map(app => usageBar(app.name, app.seconds, longestApp)));
+  $("usageDays").hidden = usageSpan === 1;
+  if (usageSpan > 1) {
+    const longestDay = Math.max(0, ...result.days.map(day => day.total_seconds));
+    $("usageDays").replaceChildren(...result.days.map(day => usageBar(dayText(new Date(day.start * 1000)), day.total_seconds, longestDay, li => {
+      li.classList.add("day"); li.tabIndex = 0; li.setAttribute("role", "button");
+      if (day.future) li.classList.add("future");
+      const open = () => { usageSpan = 1; usageStart = midnight(new Date(day.start * 1000)); loadUsage().catch(error => notify(error.message)); };
+      li.addEventListener("click", open);
+      li.addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } });
+    })));
+  }
+  $("usageEmpty").hidden = total > 0;
+  const gaps = days.flatMap(day => day.gaps);
+  $("usageGaps").hidden = gaps.length === 0;
+  $("usageGaps").textContent = gaps.length ? "Lücken im Verlauf (nicht mitgezählt): " + gaps.map(gap =>
+    (usageSpan > 1 ? dayText(new Date(gap.start * 1000)) + " " : "") + clockLabel(gap.start) + "–" + clockLabel(gap.end)
+    + " " + (gapReasons[gap.reason] || gap.reason)).join(" · ") : "";
+  $("usageDay").setAttribute("aria-pressed", String(usageSpan === 1));
+  $("usageWeek").setAttribute("aria-pressed", String(usageSpan > 1));
+  $("usageNext").disabled = +addDays(usageStart, usageSpan) > +today;
+}
+async function loadUsage() {
+  if (!token || usageBusy) return;
+  usageBusy = true;
+  const version = generation;
+  try {
+    if (!usageStart) usageStart = midnight(new Date());
+    const result = await api("/api/summary?" + new URLSearchParams({date:isoDate(usageStart), days:String(usageSpan)}));
+    if (token && version === generation) renderUsage(result);
+  } finally { usageBusy = false; }
+}
+function moveUsage(direction) {
+  usageStart = addDays(usageStart || midnight(new Date()), direction * usageSpan);
+  loadUsage().catch(error => notify(error.message));
+}
+$("usagePrev").addEventListener("click", () => moveUsage(-1));
+$("usageNext").addEventListener("click", () => moveUsage(1));
+$("usageDay").addEventListener("click", () => {
+  if (usageSpan === 1) return;
+  const today = midnight(new Date());
+  usageSpan = 1; usageStart = +addDays(usageStart, 7) > +today ? today : usageStart;
+  loadUsage().catch(error => notify(error.message));
+});
+$("usageWeek").addEventListener("click", () => {
+  if (usageSpan === 7) return;
+  usageSpan = 7; usageStart = weekStart(usageStart || new Date());
+  loadUsage().catch(error => notify(error.message));
+});
 // --- Eingebetteter Betrachter (Viewer-Naht, Schicht 2; Protokoll in macscope/stream.py) ---
 const STREAM = {HELLO:0x01, FRAME:0x02, CURSOR:0x03, DISPLAY:0x04, BYE:0x05,
                 START:0x10, POINTER:0x11, WHEEL:0x12, KEY:0x13, KEYFRAME:0x14, STOP:0x15};
@@ -350,7 +448,8 @@ $("stageClose").addEventListener("click", () => closeStage());
 function disconnect() {
   closeStage(false);
   token = ""; generation++; pending.clear(); rows = []; latest = 0; viewerCaps = null; pollCount = 0;
-  selectedApp = null; clearTimeout(searchTimer);
+  selectedApp = null; clearTimeout(searchTimer); usageStart = null; usageSpan = 1;
+  $("usageApps").replaceChildren(); $("usageDays").replaceChildren();
   clearInterval(timer); timer = null;
   $("token").value = ""; $("dashboard").hidden = true; $("login").hidden = false;
   $("connection").textContent = "Nicht verbunden"; $("connection").className = "pill";
@@ -366,7 +465,7 @@ async function connect() {
     await api("/api/status");
     $("token").value = ""; $("login").hidden = true; $("dashboard").hidden = false;
     $("message").hidden = true;
-    await loadLatest(); await poll();
+    await loadLatest(); await poll(); await loadUsage();
     clearInterval(timer); timer = setInterval(poll,3000);
   } catch(error) { disconnect(); notify(error.message); }
   finally { $("connect").disabled = false; }

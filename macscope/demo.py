@@ -28,8 +28,8 @@ def run(service, port, managed=False):
         stopped = True
     for name in (signal.SIGINT, signal.SIGTERM):
         signal.signal(name, stop)
-    for app in adapter.running:
-        service.record("app.observed", app)
+    for index, app in enumerate(adapter.running):
+        service.record("app.observed", app, {"frontmost": True} if index == 0 else None)
     last_focus = time.monotonic() - 8
     focus_index = 0
     while not stopped:

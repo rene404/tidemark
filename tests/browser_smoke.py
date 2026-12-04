@@ -83,6 +83,21 @@ def main():
                 assert page.evaluate("sessionStorage.length") == 0
                 assert page.locator("#events").inner_text().find(payload) >= 0
                 assert page.evaluate("window.injected === undefined")
+                # Nutzung: Tagesansicht beim Verbinden, Woche mit 7 Tagen, Tag anklicken öffnet ihn
+                page.wait_for_function("document.querySelector('#usageTitle').textContent === 'Heute'")
+                page.wait_for_function("document.querySelectorAll('#usageApps li').length > 0")
+                assert page.locator("#usageNext").is_disabled()
+                assert page.evaluate("window.injected === undefined")
+                page.locator("#usageWeek").click()
+                page.wait_for_function("document.querySelectorAll('#usageDays li').length === 7")
+                assert page.locator("#usageTitle").inner_text().startswith("Woche ")
+                assert page.locator("#usageWeek").get_attribute("aria-pressed") == "true"
+                page.locator("#usagePrev").click()
+                page.wait_for_function("!document.querySelector('#usageNext').disabled")
+                page.locator("#usageDays li").first.click()
+                page.wait_for_function("document.querySelector('#usageDay').getAttribute('aria-pressed') === 'true'")
+                assert page.locator("#usageDays").is_hidden()
+                assert page.locator("#usageTitle").inner_text() not in ("Heute", "Gestern")
                 # Live-Bild (Viewer-Naht, Demo-Backend)
                 page.wait_for_function("document.querySelector('#viewerState').textContent === 'Bereit'")
                 assert page.locator("#viewerReason").is_hidden()

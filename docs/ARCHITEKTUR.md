@@ -30,6 +30,7 @@ Bibliotheken oder Dienste.
 | `macscope/remotetools.py` | Eingebaute Liste der Fernwartungs-Werkzeuge (Bundle-ID exakt/Präfix, Namensteile), nur erweiterbar |
 | `macscope/installs.py` | Neue Apps in `/Applications` und `~/Applications`: Verzeichnisvergleich, Info.plist, Bestand beim Start |
 | `macscope/service.py` | Zustand, Begrenzung der Aufträge, Freigabeliste, Bestätigung und Ablauf |
+| `macscope/summary.py` | Nutzung je Tag aus gespeicherten Ereignissen: Vordergrund-Zeit je App, Schnitt bei Leerlauf/Ruhezustand/Sperre/Kontowechsel, Lücken |
 | `macscope/store.py` | SQLite, Cursor, Aufbewahrung und persistentes Aktionsprotokoll |
 | `macscope/websocket.py`, `macscope/stream.py` | Live-Bild Schicht 2: minimales WebSocket, Strom-Protokoll v0, geprüfte Weiterleitung, Demo-Quelle |
 | `macscope/recorder.py` | Verwalteter Modus: root-Aufzeichnungsdienst (besitzt die Datenbank) und `RemoteStore` im Agenten, Unix-Socket mit fester Operationsliste |
@@ -86,6 +87,20 @@ dabei nur Apps, deren „Hinzugefügt am“ nach dem letzten Ereignis des vorige
 Laufs liegt (`details.while_offline`; das können auch Updates sein). Einmal
 gesehene Pfade bleiben bis zum Ende des Laufs bekannt, damit ein Update, das
 das Bundle austauscht, nichts meldet. Blockiert oder entfernt wird nichts.
+
+**Nutzung:** `GET /api/summary?date=JJJJ-MM-TT&days=1..7` liefert je Tag
+(Ortszeit-Mitternacht bis Mitternacht) die Vordergrund-Zeit je App, die
+Gesamtzeit sowie erste und letzte Aktivität. Grundlage sind nur gespeicherte
+Ereignisse: `app.activated` und beim Agent-Start `app.observed` mit
+`details.frontmost`. Nicht gezählt werden Leerlauf (ab `details.since`),
+Ruhezustand, gesperrter Bildschirm, ein anderes Konto in der Sitzung und
+pausierte Aufzeichnung. Lücken werden ausgewiesen statt geschätzt: `stopped`
+(zwischen `agent.stopped` und `agent.started`), `unclean` (`agent.started` ohne
+vorheriges `agent.stopped`; ab dem letzten Ereignis des vorigen Laufs) und
+`paused`. Die Auswertung beginnt 24 Stunden vor dem ersten Tag, damit der
+Zustand um Mitternacht bekannt ist. Im verwalteten Modus rechnet der
+Aufzeichnungsdienst (Operation `summary`, nur lesend), damit nicht alle
+Ereignisse über den Socket müssen.
 
 Ein Zwischenstand im Dashboard wird jede drei Sekunden abgefragt. Die
 Standardansicht hält höchstens die jüngsten 500 Ereignisse im DOM. Beim Laden

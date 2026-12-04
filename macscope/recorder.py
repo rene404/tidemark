@@ -36,6 +36,7 @@ MAX_RESPONSE = 4 * 1024 * 1024
 OPERATIONS = {
     "event": frozenset({"kind", "app", "details", "timestamp"}),
     "events": frozenset({"before", "after", "limit", "query", "kind"}),
+    "summary": frozenset({"boundaries"}),
     "create_command": frozenset({"target"}),
     "set_command": frozenset({"command_id", "status", "message"}),
     "command": frozenset({"command_id"}),
@@ -282,6 +283,9 @@ class RemoteStore:
 
     def events(self, **args):
         return self._call("events", **args)
+
+    def summary(self, boundaries):
+        return self._call("summary", boundaries=boundaries)
 
     def create_command(self, target):
         return self._call("create_command", target=target)
