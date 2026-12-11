@@ -3,6 +3,13 @@
 All notable changes to tidemark. Versions follow [Semantic Versioning](https://semver.org/);
 releases are tagged on `main` (gitflow).
 
+## [Unreleased]
+
+### Documentation
+- README: hardening section (transport encryption overview, SSH without
+  password login, tunnel-only key, Screen Sharing without VNC password,
+  Tailscale ACL / Tailnet Lock, viewer Mac).
+
 ## [0.2.0] — 2026-12-04
 
 First release intended to replace TeamViewer (phase 0 + A). Accepted on real
